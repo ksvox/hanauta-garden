@@ -654,7 +654,7 @@ const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp = (a,b,t)=>a+(b-a)*t;
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 const imgCache = {};
-const ASSET_V = 'v108'; /* プログラムの版（更新チェック用） */
+const ASSET_V = 'v109'; /* プログラムの版（更新チェック用） */
 /* v85: 画像の印はフォルダ別にし、そのフォルダの画像を変えた時だけ上げる。
    プログラムだけの更新では印が変わらないので、端末に保存済みの画像が
    使い回され、更新直後でもガーデンなどがすぐ開く（待ち時間対策） */
@@ -5038,9 +5038,9 @@ $('btn-end-cert').onclick = async () => {
    （約73%）の0.54倍だった。中央 0.66→0.95／左右 0.52→0.68 に上げ、中央で約57%・
    左右で約41%になる。芽〜七分咲きも pos.s に比例する作りのため、段階間のバランスは保たれる */
 const GARDEN_AREAS = {
-  left:   { label: '左側', x: 252, gy: 800,  s: 0.68 },
-  center: { label: '中央', x: 450, gy: 1008, s: 0.95 },
-  right:  { label: '右側', x: 648, gy: 800,  s: 0.68 }
+  left:   { label: '左側', x: 252, gy: 800,  s: 0.74 },
+  center: { label: '中央', x: 450, gy: 1008, s: 0.82 }, /* v109: 中央だけ大きくし過ぎて左右を隠していたため、遠近の差を弱めた（先生の指摘） */
+  right:  { label: '右側', x: 648, gy: 800,  s: 0.74 }
 };
 const GARDEN_STALK_OFF = [ { dx: -78, dy: -14, s: 0.92 }, { dx: 0, dy: 8, s: 1 }, { dx: 78, dy: -14, s: 0.92 } ];
 const GARDEN_WILT_MS = 24 * 3600 * 1000;
@@ -5715,14 +5715,14 @@ function gardenDrawFrame(t){
   gardenDrawAnimal(x, t, true); /* 奥のポーズ（立つ・寝る）は株より後ろに描く */
   const W = gardenWeather ? GARDEN_WEATHERS[gardenWeather] : null;
   for (const L of gardenLayers.stalks){
-    if (!W){ x.drawImage(L.cv, 0, 0); continue; }
+    if (!W){ x.save(); x.translate(L.rootX, L.gy); x.rotate(L.lean || 0); if (L.flip) x.scale(-1, 1); x.translate(-L.rootX, -L.gy); x.drawImage(L.cv, 0, 0); x.restore(); continue; } /* v109: 天気が無い時も傾き・反転は同じに */
     /* 株ごとに位相をずらし、根元を中心に揺らす。風の日は突風で振幅がうねる。
        他の天気でもごく小さく揺れる（静止画に見えない程度） */
     let amp = W.sway;
     if (W.base === 'wind') amp *= 0.62 + 0.38 * Math.sin(t * 0.5 + 1.3) * Math.sin(t * 0.17);
-    const ang = amp * (Math.sin(t * 1.35 + L.phase) + 0.45 * Math.sin(t * 2.27 + L.phase * 1.7));
+    const ang = (L.lean || 0) + amp * (Math.sin(t * 1.35 + L.phase) + 0.45 * Math.sin(t * 2.27 + L.phase * 1.7)); /* v109: 株ごとの傾きを風の揺れに足す */
     x.save();
-    x.translate(L.rootX, L.gy); x.rotate(ang); x.translate(-L.rootX, -L.gy);
+    x.translate(L.rootX, L.gy); x.rotate(ang); if (L.flip) x.scale(-1, 1); x.translate(-L.rootX, -L.gy); /* v109: 株によって左右反転 */
     x.drawImage(L.cv, 0, 0);
     x.restore();
   }
@@ -5856,7 +5856,8 @@ async function drawGardenScene(st){
       const cv = document.createElement('canvas');
       cv.width = 900; cv.height = 1125;
       const pos = GARDEN_AREAS[key], off = GARDEN_STALK_OFF[i] || GARDEN_STALK_OFF[1];
-      layers.stalks.push({ cv, rootX: pos.x + off.dx, gy: pos.gy + off.dy, phase: (hashStr(key + ':' + i + ':' + area.sp) % 628) / 100 });
+      const lh = hashStr(key + ':' + i + ':' + area.sp + ':lean'); /* v109: 株ごとの傾き・反転（開くたび同じ姿になる固定値） */
+      layers.stalks.push({ cv, rootX: pos.x + off.dx + ((hashStr(area.stocks[i].seed + ':jx') % 25) - 12), gy: pos.gy + off.dy + ((hashStr(area.stocks[i].seed + ':jy') % 15) - 7), phase: (hashStr(key + ':' + i + ':' + area.sp) % 628) / 100, lean: (((lh % 100) / 100) * 2 - 1) * 0.09, flip: (lh % 7) < 3 });
       jobs.push({ cv, key, area, sp, stock: area.stocks[i], i });
     }
   }
@@ -5946,7 +5947,7 @@ function gardenSceneSig(st){
 }
 async function drawGardenStalk(x, areaKey, area, sp, stalk, idx, seedImg){
   const pos = GARDEN_AREAS[areaKey], off = GARDEN_STALK_OFF[idx] || GARDEN_STALK_OFF[1];
-  const rootX = pos.x + off.dx, gy = pos.gy + off.dy;
+  const rootX = pos.x + off.dx + ((hashStr(stalk.seed + ':jx') % 25) - 12), gy = pos.gy + off.dy + ((hashStr(stalk.seed + ':jy') % 15) - 7); /* v109: 根元の位置を株ごとに少しずらす（合成側と同じ種ハッシュ） */
   const cum = Math.max(0, area.areaSec - stalk.born);
   const stage = gardenStageOf(cum);
   if (stage === 'seed'){
@@ -5978,7 +5979,7 @@ async function drawGardenStalk(x, areaKey, area, sp, stalk, idx, seedImg){
   stock.groundY = gy;
   stock.imgs = await loadSpeciesImages(sp);
   const prog = sp.eventOnly ? 1 : gardenProgOf(cum);
-  const sc = pos.s * off.s;
+  const sc = pos.s * off.s * (0.88 + (hashStr(stalk.seed + ':j') % 25) / 100); /* v109: 株ごとの大きさのばらつき ±12% */
   x.save();
   x.translate(rootX, gy); x.scale(sc, sc); x.translate(-rootX, -gy);
   drawStock(x, stock, { global: prog, stem: () => prog }, 0);
